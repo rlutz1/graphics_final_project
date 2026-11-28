@@ -16,9 +16,6 @@ export class EarthScene extends SceneBuilder.Scene {
     this.name = this.config.name;
 
     this.boids = null; // dummy root node to hold all the boids
-    // ADDED BY THEO TO HOLD BOIDS AND ANIMATE MOVEMENT
-    this.boidNodes = [];
-    this.deadBirds = [];
     this.lastFrameTime = null;
     
     // init fields for the earth terrain
@@ -34,7 +31,7 @@ export class EarthScene extends SceneBuilder.Scene {
     this.sun_pos = [100, 100, 100]; //sun position in sky
 
     this.cleared = false; // for basic game logic
-    this.totalBoids = Infinity; // same here
+    this.totalBoids = 0; // same here
     this.boidsLeft = this.totalBoids;
     this.totalBoidsUiEl = null; // ui updater im allowed to have
   }
@@ -64,14 +61,28 @@ export class EarthScene extends SceneBuilder.Scene {
     this.init_terrain();
     
     // ADDED BY THEO TO INIT BOIDS
-    this.Module = await createWASMModule();
-    this.Module._initializeBoids();
-    this.totalBoids = this.Module._getNumBoids();
-    this.boidDim = this.Module._getDim();
-    const numPositions = this.totalBoids * this.boidDim;
-    this.boidPositions = new Float32Array(this.Module.HEAPU8.buffer, this.Module._getBoidPositions(), numPositions);
-    this.boidVelocities = new Float32Array(this.Module.HEAPU8.buffer, this.Module._getBoidVelocities(), numPositions);
-    this.init_boids(this.totalBoids);
+    this.boidNodes = [];
+    this.deadBirds = [];
+    this.modules = [];
+    this.cPositions = [];
+    this.cVelocities = [];
+    this.flockGroups = [];
+    this.flockNodes = [];
+    this.flockStartIndices = []; // where a given flock startst in flattened flock array
+
+    for (let mI = 0; mI < 3; mI++) {
+      this.modules[mI] = await createWASMModule();
+      this.modules[mI]._initializeBoids();
+
+      const numBoids = this.modules[mI]._getNumBoids();
+      this.totalBoids += numBoids;
+      this.boidDim = this.modules[mI]._getDim();
+
+      const numPositions = numBoids * this.boidDim;
+      this.cPositions[mI] = new Float32Array(this.modules[mI].HEAPU8.buffer, this.modules[mI]._getBoidPositions(), numPositions);
+      this.cVelocities[mI] = new Float32Array(this.modules[mI].HEAPU8.buffer, this.modules[mI]._getBoidVelocities(), numPositions);
+      this.init_boids(numBoids, this.cPositions[mI], this.cVelocities[mI], mI);
+    }
 
     this.totalBoidsUiEl.innerText = `Birds Remaining: ${this.totalBoids}`; // all boids still here
     this.boidsLeft = this.totalBoids; // for the ui stuff
@@ -184,45 +195,65 @@ export class EarthScene extends SceneBuilder.Scene {
    * do more interesting things in the update_transformation_matrix which by default just does a TRS.
    */
   // COMPLETELY REPLACED BY THEO
-  init_boids(num_boids) {
-    this.boids = new SceneBuilder.GroupSceneNode(); // grouper node to keep it a little more organized
-    let boid;
+  init_boids(num_boids, positions, velocities, flockIndex) {
+    // Create a separate group for this flock
+    const boids = new SceneBuilder.GroupSceneNode();
 
-    // making these here because these can be shared amongst all boids in this group,
-    // avoiding buffer duplication
-    const boid_mesh = new SceneBuilder.Mesh(this.renderer.gl, MeshBuilder.gen_cone_mesh()); // generate a basic cone mesh for now
-    const boid_material = new SceneBuilder.Material({ // create a material (this is the constants for silver as place holder)
-        "ka": [0.19225, 0.19225, 0.19225],
-        "kd": [0.50754, 0.50754, 0.50754],
-        "ks": [0.508273, 0.508273, 0.508273],
-        "shininess": 51.2,
-        "transparency": 1.0
+    this.flockGroups[flockIndex] = boids;
+    this.flockNodes[flockIndex] = [];
+
+    // Remember where this flock starts in the flattened boidNodes array
+    this.flockStartIndices[flockIndex] = this.boidNodes.length;
+
+    // Mesh and material shared by every bird in this flock
+    const boid_mesh = new SceneBuilder.Mesh(this.renderer.gl, MeshBuilder.gen_cone_mesh());
+    const boid_material = new SceneBuilder.Material({
+      "ka": [0.19225, 0.19225, 0.19225],
+      "kd": [0.50754, 0.50754, 0.50754],
+      "ks": [0.508273, 0.508273, 0.508273],
+      "shininess": 51.2,
+      "transparency": 1.0
     });
     const texture = new SceneBuilder.Texture(this.renderer.gl, "./textures/skin.png");
 
+    // Create the individual birds
     for (let i = 0; i < num_boids; i++) {
-      boid = new BoidSceneNode(`${i}`, "texture_bump_mapping_basic"); // set up a simple hierarchy
-      boid.init(boid_mesh, boid_material, texture); // init the nodes with their assets
-      
-      
-      const x = this.boidPositions[(i * this.boidDim)];
-      const y = this.boidPositions[(i * this.boidDim) + 1];
-      const z = this.boidPositions[(i * this.boidDim) + 2];
+      const offset = i * this.boidDim;
 
-      const vx = this.boidVelocities[(i * this.boidDim)];
-      const vy = this.boidVelocities[(i * this.boidDim) + 1];
-      const vz = this.boidVelocities[(i * this.boidDim) + 2];
+      const x = positions[offset];
+      const y = positions[offset + 1];
+      const z = positions[offset + 2];
 
-      const scale = 1.5;
+      const vx = velocities[offset];
+      const vy = velocities[offset + 1];
+      const vz = velocities[offset + 2];
 
-      boid.position = [scale*x, y+(this.terrain.radius+1), scale* z];
+      const boid = new BoidSceneNode(`${flockIndex}_${i}`, "texture_bump_mapping_basic");
+      boid.init(boid_mesh, boid_material, texture);
+
+      // Scale the simulation coordinates within the flock group
+      const scale = 4;
+
+      boid.position = [
+        x * scale,
+        y * scale + this.terrain.radius + scale,
+        z * scale
+      ];
+
+      boid.velocity = [vx, vy, vz];
       boid.rotation = this.velocityToRotation(vx, vy, vz);
-      this.boidNodes.push(boid);
-      this.boids.add_child(boid); // add boid as child of a dummy grouper node
-    } // end loop
 
-    this.terrain.add_child(this.boids);
-  } // end function
+      // Store in both the flock-specific and flattened arrays
+      this.flockNodes[flockIndex].push(boid);
+      this.boidNodes.push(boid);
+
+      boids.add_child(boid);
+    }
+
+    // Attach this flock to the terrain
+    this.terrain.add_child(boids);
+  }
+  
   // HELPER ADDED BY THEO TO ROTATE CONES
   velocityToRotation(vx, vy, vz) {
     const mag = Math.sqrt(vx*vx + vy*vy + vz*vz);
@@ -258,7 +289,6 @@ export class EarthScene extends SceneBuilder.Scene {
   // THEO modified a bit here, mostly changed camera mechanics, then reverted 
   // back cause im too stupid 
   render(frontend_data={}) {
-
     if (this.transition) { // if i have clicked the button
       const tr = this.transition;
       if (tr.start == null) {
@@ -274,7 +304,10 @@ export class EarthScene extends SceneBuilder.Scene {
           // if not cleared completely on leave, make sure to free and leave.
         if (!this.cleared) {
           console.log("clear bc transition over and not clear");
-          this.Module._freeBoids(); // CLEAR MEMORY!!
+          for (const module of this.modules) {
+            module._freeBoids();
+          } // CLEAR MEMORY!!
+          this.cleared = true; // prevent doible ffree
         } // end if
         this.is_over = true; // set flag for index.html to switch
       } // end if
@@ -292,7 +325,9 @@ export class EarthScene extends SceneBuilder.Scene {
 
       if (this.lastFrameTime !== null) {
         const delT = (now - this.lastFrameTime) / 1000.0;
-        this.Module._advanceBoids(delT);
+        for (let mI = 0; mI < this.modules.length; mI++) {
+          this.modules[mI]._advanceBoids(delT);
+        }
         this.update_boids();
         this.update_dead_birds(delT);
 
@@ -309,7 +344,15 @@ export class EarthScene extends SceneBuilder.Scene {
       
       // ADDED FOR BASIC GAME LOGIC LOOP!
       // if we cleared on this loop, set the flag and clear all memory only once on this clearing
-      if (!this.cleared && this.boidsLeft == 0) { this.cleared = true; this.Module._freeBoids(); console.log("clear on complete");}
+      if (!this.cleared && this.boidsLeft == 0) {
+        this.cleared = true;
+
+        for (const module of this.modules) {
+          module._freeBoids();
+        }
+
+        console.log("clear on complete");
+      }
     
     } // end if
 
@@ -344,29 +387,40 @@ export class EarthScene extends SceneBuilder.Scene {
 
   // BIRD BUSINESS (just grab positions/velocities from heap)
   update_boids() {
-    for (let i = 0; i < this.boidNodes.length; i++) {
-      if (!this.boidNodes[i]) continue;
-      const offset = i * this.boidDim;
+    for (let f = 0; f < this.flockNodes.length; f++) {
+      const nodes = this.flockNodes[f];
+      const positions = this.cPositions[f];
+      const velocities = this.cVelocities[f];
 
-      const scale = 4;
-      this.boidNodes[i].position = [
-        this.boidPositions[offset]*scale,
-        this.boidPositions[offset + 1]+(this.terrain.radius+1),
-        this.boidPositions[offset + 2]*scale
-      ];
+      const startIndex = this.flockStartIndices[f];
 
-      this.boidNodes[i].velocity = [
-        this.boidVelocities[offset],
-        this.boidVelocities[offset + 1],
-        this.boidVelocities[offset + 2]
-      ];
+      for (let i = 0; i < nodes.length; i++) {
+        const globalIndex = startIndex + i;
+        const bird = this.boidNodes[globalIndex];
 
-      const [vx, vy, vz] = this.boidNodes[i].velocity;
+        if (!bird) continue;
 
-      const rot = this.velocityToRotation(vx, vy, vz);
+        const offset = i * this.boidDim;
+        const scale = 4;
+    
+        bird.position = [
+          positions[offset] * scale,
+          positions[offset + 1] + this.terrain.radius + scale,
+          positions[offset + 2] * scale
+        ];
 
-      if (rot !== null) {
-        this.boidNodes[i].rotation = rot;
+        bird.velocity = [
+          velocities[offset],
+          velocities[offset + 1],
+          velocities[offset + 2]
+        ];
+
+        const [vx, vy, vz] = bird.velocity;
+        const rot = this.velocityToRotation(vx, vy, vz);
+
+        if (rot !== null) {
+          bird.rotation = rot;
+        }
       }
     }
   }
@@ -403,7 +457,7 @@ export class EarthScene extends SceneBuilder.Scene {
   }
 
   shoot() {
-    const origin = [0,0,0];
+    const origin = [0, 0, 0];
     const direction = this.get_shoot_direction();
 
     let closestBird = null;
@@ -438,34 +492,75 @@ export class EarthScene extends SceneBuilder.Scene {
     if (closestBird !== null) {
       const bird = this.boidNodes[closestBird];
 
+      // Keep the bird in the scene graph so it can fall.
       this.deadBirds.push({
         node: bird,
-        velocity: [0, 0, 0],
         fallSpeed: 0
       });
 
+      // Remove it from the live flock's scene graph group.
+      if (bird.parent) {
+        bird.parent.remove_child(bird);
+      }
+
+      // Attach it to the terrain instead, so it remains visible
+      // and can be animated independently of its flock.
+      this.terrain.add_child(bird);
+
+      // Prevent update_boids() from moving it again.
       this.boidNodes[closestBird] = null;
 
+      this.boidsLeft--;
+
       console.log("another opp down", closestBird);
-      this.boidsLeft -= 1; // for ui stuff
-    }
-
   }
+}
 
-  update_dead_birds(delT) {
-    const groundY = this.terrain.radius;
 
-    for (const dead of this.deadBirds) {
-      dead.fallSpeed += 9.8 * delT;
+update_dead_birds(delT) {
+  for (const dead of this.deadBirds) {
+    const pos = dead.node.position;
 
-      dead.node.position[1] -= dead.fallSpeed * delT;
+    // Direction from the planet's local origin
+    const length = Math.sqrt(
+      pos[0] * pos[0] +
+      pos[1] * pos[1] +
+      pos[2] * pos[2]
+    );
 
-      // Stop when the bird reaches the ground
-      if (dead.node.position[1] <= groundY) {
-        dead.node.position[1] = groundY;
-        dead.fallSpeed = 0;
-      }
+    const dir = [
+      pos[0] / length,
+      pos[1] / length,
+      pos[2] / length
+    ];
+
+    // Terrain surface distance from planet center
+    const groundRadius = this.terrain.radius + this.terrain.height_at(dir);
+
+    const altitude = length - groundRadius;
+
+    if (altitude <= 0) {
+      const surface = this.terrain.surface_point(dir);
+      dead.node.position = surface;
+      dead.fallSpeed = 0;
+      continue;
     }
+
+    dead.fallSpeed += 9.8 * delT;
+
+    const fallDistance = dead.fallSpeed * delT;
+
+    if (fallDistance >= altitude) {
+      dead.node.position = this.terrain.surface_point(dir);
+      dead.fallSpeed = 0;
+    } else {
+        dead.node.position = [
+          pos[0] - dir[0] * fallDistance,
+          pos[1] - dir[1] * fallDistance,
+          pos[2] - dir[2] * fallDistance
+        ];
+    }
+  }
 }
 
   get_shoot_direction() {

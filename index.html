@@ -95,16 +95,6 @@
             let y = event.clientY - rect.top;
             return {x: x, y: y}
     } // end function
-
-    // ADDED BY THEO BUT AS EXPLAINED BELOW COMMENTED OUT BECAUSE I COULD NOT GET IT WORKING
-    // FPS mouse style, track movement between frame, accumulating movement until next render call
-    /*
-    let mouseDX = 0;
-    let mouseDY = 0;
-
-    // Mouse sensitivity controls how quickly the camera rotates.
-    // Larger values = faster camera movement.
-    const mouseSensitivity = 0.002;*/
     
   </script>
 
@@ -122,27 +112,6 @@
     if (!gl) alert("WebGL2 not supported");
         const aspect = canvas.width / canvas.height;
 
-    // commenting out as it kind of breaks the fps style mouse, but will maybe need it for space?
-    // breaks it because we need the pointer lock, but that uses relative coord, not absolute
-    //get mouse position on screen for whatever you need.
-    
-    /*canvas.addEventListener('mousemove', (event) => {
-      const pos = getMousePosition(canvas, event);
-
-      frontend_data.mouse_x = pos.x;
-      frontend_data.mouse_y = pos.y;
-    });*/ 
-
-    
-  // THEO CHANGES TO MOUSE BEHAVIOR BELOW:
-    // canvas.addEventListener("click", () => {
-    //   if (document.pointerLockElement !== canvas) {
-    //     canvas.requestPointerLock();
-    //     return;
-    //   }
-
-    //   frontend_data.shoot = true;
-    // });
 
     /* changing to a hold down for some machine gunning -- mostly for demo */
     canvas.addEventListener("mousedown", () => {
@@ -331,17 +300,6 @@
   
       requestAnimationFrame(render);
     } // end render
-
-    // // MODIFIED BY THEO
-    // // Initialize the scene before starting the render loop.
-    // // Awaiting init ensures the WASM module and boid data are ready.
-    // async function startGame() {
-    //   await curr_scene.init(renderer, aspect);
-
-    //   requestAnimationFrame(render);
-    // }
-
-    // startGame();
 
     // Initialize when page loads
     window.onload = function () {
