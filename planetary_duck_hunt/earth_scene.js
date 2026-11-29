@@ -233,12 +233,21 @@ export class EarthScene extends SceneBuilder.Scene {
 
       // Scale the simulation coordinates within the flock group
       const scale = 4;
+      const heightOffset = this.terrain.radius + 2 * scale;
 
+      const angle = (Math.PI / 2) * flockIndex;
+      boid.position = this.rotateZ(
+        x * scale,
+        y * scale + heightOffset,
+        z * scale,
+        angle
+      );
+      /*
       boid.position = [
         x * scale,
         y * scale + this.terrain.radius + scale,
         z * scale
-      ];
+      ];*/
 
       boid.velocity = [vx, vy, vz];
       boid.rotation = this.velocityToRotation(vx, vy, vz);
@@ -254,6 +263,19 @@ export class EarthScene extends SceneBuilder.Scene {
     this.terrain.add_child(boids);
   }
   
+
+  // Helper to rotate about planet z axis
+  rotateZ(x, y, z, angle) {
+    const c = Math.cos(angle);
+    const s = Math.sin(angle);
+
+    return [
+      x * c - y * s,
+      x * s + y * c,
+      z
+    ];
+  }
+
   // HELPER ADDED BY THEO TO ROTATE CONES
   velocityToRotation(vx, vy, vz) {
     const mag = Math.sqrt(vx*vx + vy*vy + vz*vz);
@@ -403,11 +425,20 @@ export class EarthScene extends SceneBuilder.Scene {
         const offset = i * this.boidDim;
         const scale = 4;
     
+        const angle = (Math.PI / 2) *f;
+        const heightOffset = this.terrain.radius + 2 * scale;
+        bird.position = this.rotateZ(
+          positions[offset] * scale,
+          positions[offset + 1] * scale + heightOffset,
+          positions[offset + 2] * scale,
+          angle
+        );
+        /*
         bird.position = [
           positions[offset] * scale,
           positions[offset + 1] + this.terrain.radius + scale,
           positions[offset + 2] * scale
-        ];
+        ];*/
 
         bird.velocity = [
           velocities[offset],
