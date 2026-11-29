@@ -235,7 +235,6 @@ export class EarthScene extends SceneBuilder.Scene {
       // Scale the simulation coordinates within the flock group
       const scale = 4;
       const heightOffset = this.terrain.radius + 2 * scale;
-
       const angle = (Math.PI / 2) * flockIndex;
       boid.position = this.rotateZ(
         x * scale,
@@ -243,12 +242,7 @@ export class EarthScene extends SceneBuilder.Scene {
         z * scale,
         angle
       );
-      /*
-      boid.position = [
-        x * scale,
-        y * scale + this.terrain.radius + scale,
-        z * scale
-      ];*/
+
 
       boid.velocity = [vx, vy, vz];
       boid.rotation = this.velocityToRotation(vx, vy, vz);
@@ -439,12 +433,28 @@ export class EarthScene extends SceneBuilder.Scene {
           positions[offset + 2] * scale,
           angle
         );
-        /*
-        bird.position = [
-          positions[offset] * scale,
-          positions[offset + 1] + this.terrain.radius + scale,
-          positions[offset + 2] * scale
-        ];*/
+
+        // Check distance from planet center
+        const pos = bird.position;
+        const length = Math.hypot(pos[0], pos[1], pos[2]);
+
+        const dir = [
+          pos[0] / length,
+          pos[1] / length,
+          pos[2] / length
+        ];
+
+        // Find terrain surface at this direction, establish minRadius (center to bird)
+        const groundRadius = this.terrain.radius + this.terrain.height_at(dir);
+        const minRadius = groundRadius + 2;
+
+        if (length < minRadius) {
+          bird.position = [
+            dir[0] * minRadius,
+            dir[1] * minRadius,
+            dir[2] * minRadius
+          ];
+        }
 
         bird.velocity = [
           velocities[offset],
