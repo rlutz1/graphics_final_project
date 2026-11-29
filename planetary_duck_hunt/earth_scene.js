@@ -31,6 +31,7 @@ export class EarthScene extends SceneBuilder.Scene {
     this.sun_pos = [100, 100, 100]; //sun position in sky
 
     this.cleared = false; // for basic game logic
+    this.mem_cleared = false; // for memory flagging.
     this.totalBoids = 0; // same here
     this.boidsLeft = this.totalBoids;
     this.totalBoidsUiEl = null; // ui updater im allowed to have
@@ -142,7 +143,7 @@ export class EarthScene extends SceneBuilder.Scene {
 
     if (frontend_data.mouse_x !== undefined) {
       const normalized_x = (2 * frontend_data.mouse_x / frontend_data.canvas_width) - 1;
-      const max_pitch = Math.PI - 0.01;
+      const max_pitch = (2 * Math.PI) - 0.01;
       yaw = normalized_x * max_pitch;
     }
 
@@ -323,13 +324,15 @@ export class EarthScene extends SceneBuilder.Scene {
       this.fade = ease;
 
       if (t >= 1) {
-          // if not cleared completely on leave, make sure to free and leave.
+          // if not all boids completely cleared on leave, make sure to free and leave.
         if (!this.cleared) {
-          console.log("clear bc transition over and not clear");
-          for (const module of this.modules) {
-            module._freeBoids();
-          } // CLEAR MEMORY!!
-          this.cleared = true; // prevent doible ffree
+          if (!this.mem_cleared) {
+            for (const module of this.modules) {
+              module._freeBoids();
+            } // CLEAR MEMORY!!
+            this.mem_cleared = true; // set this flag for safety
+            console.log("clear bc transition over and not clear");
+          } // end if
         } // end if
         this.is_over = true; // set flag for index.html to switch
       } // end if
@@ -367,14 +370,17 @@ export class EarthScene extends SceneBuilder.Scene {
       // ADDED FOR BASIC GAME LOGIC LOOP!
       // if we cleared on this loop, set the flag and clear all memory only once on this clearing
       if (!this.cleared && this.boidsLeft == 0) {
-        this.cleared = true;
+        this.cleared = true; // game logic flag.
 
-        for (const module of this.modules) {
-          module._freeBoids();
-        }
-
-        console.log("clear on complete");
-      }
+        if (!this.mem_cleared) {
+          for (const module of this.modules) {
+            module._freeBoids();
+          }
+          this.mem_cleared = true; // to protect against a double free
+          console.log("clear on complete");
+        } // end if
+      
+      } // end if
     
     } // end if
 
