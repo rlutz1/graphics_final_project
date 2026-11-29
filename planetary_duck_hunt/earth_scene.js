@@ -514,54 +514,54 @@ export class EarthScene extends SceneBuilder.Scene {
 
       console.log("another opp down", closestBird);
   }
-}
+  }
 
 
-update_dead_birds(delT) {
-  for (const dead of this.deadBirds) {
-    const pos = dead.node.position;
+  update_dead_birds(delT) {
+    for (const dead of this.deadBirds) {
+      const pos = dead.node.position;
 
-    // Direction from the planet's local origin
-    const length = Math.sqrt(
-      pos[0] * pos[0] +
-      pos[1] * pos[1] +
-      pos[2] * pos[2]
-    );
+      // Direction from the planet's local origin
+      const length = Math.sqrt(
+        pos[0] * pos[0] +
+        pos[1] * pos[1] +
+        pos[2] * pos[2]
+      );
 
-    const dir = [
-      pos[0] / length,
-      pos[1] / length,
-      pos[2] / length
-    ];
+      const dir = [
+        pos[0] / length,
+        pos[1] / length,
+        pos[2] / length
+      ];
 
-    // Terrain surface distance from planet center
-    const groundRadius = this.terrain.radius + this.terrain.height_at(dir);
+      // Terrain surface distance from planet center
+      const groundRadius = this.terrain.radius + this.terrain.height_at(dir);
 
-    const altitude = length - groundRadius;
+      const altitude = length - groundRadius;
 
-    if (altitude <= 0) {
-      const surface = this.terrain.surface_point(dir);
-      dead.node.position = surface;
-      dead.fallSpeed = 0;
-      continue;
-    }
+      if (altitude <= 0) {
+        const surface = this.terrain.surface_point(dir);
+        dead.node.position = surface;
+        dead.fallSpeed = 0;
+        continue;
+      }
 
-    dead.fallSpeed += 9.8 * delT;
+      dead.fallSpeed += 9.8 * delT;
 
-    const fallDistance = dead.fallSpeed * delT;
+      const fallDistance = dead.fallSpeed * delT;
 
-    if (fallDistance >= altitude) {
-      dead.node.position = this.terrain.surface_point(dir);
-      dead.fallSpeed = 0;
-    } else {
-        dead.node.position = [
-          pos[0] - dir[0] * fallDistance,
-          pos[1] - dir[1] * fallDistance,
-          pos[2] - dir[2] * fallDistance
-        ];
+      if (fallDistance >= altitude) {
+        dead.node.position = this.terrain.surface_point(dir);
+        dead.fallSpeed = 0;
+      } else {
+          dead.node.position = [
+            pos[0] - dir[0] * fallDistance,
+            pos[1] - dir[1] * fallDistance,
+            pos[2] - dir[2] * fallDistance
+          ];
+      }
     }
   }
-}
 
   get_shoot_direction() {
     const pitch = this.camera.rotate[0];
