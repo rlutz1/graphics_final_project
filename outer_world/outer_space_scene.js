@@ -23,16 +23,16 @@ export class OuterSpaceScene extends SceneBuilder.Scene {
     this.location_ui_el = null; // for updating the location on transition
 
     this.transition = null;
-    this.fade = 0;
+    // this.fade = 0;
   }
 
   /**
-   * init call for the scene. this allows construction of the scene
-   * while deferring any heavy loading to the init call when the time
-   * comes to actually use the scene. 
-   * in this case, we're setting up the renderer through parent class,
-   * setting camera, adding a basic point light, and initializing some shitty boids.
-   */
+  * init call for the scene. this allows construction of the scene
+  * while deferring any heavy loading to the init call when the time
+  * comes to actually use the scene. 
+  * in this case, we're setting up the renderer through parent class,
+  * setting camera, adding a basic point light, and initializing some shitty boids.
+  */
   init(renderer=null, aspect=1) {
     super.init(renderer); // let the parent take care of basic bookeeping
 
@@ -346,20 +346,33 @@ export class OuterSpaceScene extends SceneBuilder.Scene {
 
       // transition to another planet on collide
       if (this.transition) {
-        const tr = this.transition;
+        const tr = this.transition; // short name
+        // If this is the first run it records the start time for the transition
         if (tr.start == null) {
-          tr.start = frontend_data.delta_time; // for tracking the fade
-        } // end if
+          tr.start = frontend_data.delta_time;
+        }
+        // Calculates the progress of the transition (0 - 1) If a frame lasts slightly past the time (2), the min catches that
         const t = Math.min((frontend_data.delta_time - tr.start) / tr.duration, 1);
         
-        const ease = t * t * (3 - 2 * t);
-        this.camera.fov = tr.start_fov * (1 - 0.9 * ease); // Narrow the FOV
-        this.fade = ease;
+        //Cubic function to ease the transition 
+        const ease = t * t * (3 - (2 * t));
+        //this.camera.fov = tr.start_fov * (1 - 0.9 * ease); // Narrow the FOV
+        //this.fade = ease;
 
         if (t >= 1) {
-          this.is_over = true; // trigger front end
-        } // end if
+          this.is_over = true; // trigger for index
+        }
 
+        if (tr.start_translate == null) {
+          // Gets the starting translation of the camera for the transition
+          tr.start_translate = [...this.camera.translate];
+          // Gets the ship size for scaling
+          tr.start_scale = [...this.spaceship.scale];  
+        }
+        const dist = 0.5;
+        this.camera.translate = tr.start_translate.map((v, i) => v + tr.normal[i] * dist * ease);
+        this.spaceship.scale = tr.start_scale.map((v) => v * (1 - (0.99 * ease)));
+        this.update_all_transformations();
         frontend_data = {}; // empty the frontend data while rendering
 
       } else { // otherwise, carry on with processing, no transition
@@ -430,29 +443,31 @@ export class OuterSpaceScene extends SceneBuilder.Scene {
    * whatever needs to be done when switching back to space from planet.
    */
   reset() {
+    this.spaceship.scale = this.transition.start_scale; // resets the spaceship size when returning to space
     this.camera.fov = this.transition.start_fov; // reset the fov
     this.transition = null; // null this out for render logic
     this.is_over = false; // no longer over 
     this.camera.translate = [ // ensure i'm not still colliding with the planet lol, not great but okay
       this.camera.translate[0], this.camera.translate[1] - 15, this.camera.translate[2]
-    ]; 
+    ];
   } // end function
 
 
   /**
    * start a transition to a planet scene.
    */
-  start_transition(planet) {
+  start_transition(planet, normal) {
     if (this.transition) {
       return;
-    } // end if
+    }
     this.transition = {
       start : null,
       duration : 2,
       start_fov: this.camera.fov,
-      planet: planet // for ui response
+      planet: planet, // for ui response
+      normal: normal // The spaceship can move towards the planet on the normal vector
     };
-  } // end function
+  }
 
   /**
    * generally, update anything that is moving dynamically
@@ -622,7 +637,7 @@ export class OuterSpaceScene extends SceneBuilder.Scene {
         this.camera.translate[2] - normal[2] * penetration
       ];
      
-      this.start_transition(planet_collide.planet); // TRIGGER transition
+      this.start_transition(planet_collide.planet, normal); // TRIGGER transition
       // update ui
       this.location_ui_el.innerText = `Entering: ${planet_collide.planet}`;
 
