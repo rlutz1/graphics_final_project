@@ -25,6 +25,8 @@ export class Scene {
     this.camera = null; // camera, meaning more specifically the perspective used.
     this.renderer = null; // scene will have a reference to the renderer made.
     this.initialized = false; // in case a flag is useful in transitioning.
+    this.is_over = false; // for scene control
+    this.name = "Scene"; // for readability grabs
   }
 
   /**
@@ -121,6 +123,12 @@ export class Scene {
       });
     } // end if
   } // end function
+
+  /**
+   * a signature ONLY that can be overrriden, but is there for all scenes to 
+   * enable smooth transitions in index.html
+   */
+  reset() { } // end method
 
 } // end class
 
@@ -296,9 +304,12 @@ export class Mesh {
     this.texels = texels;
     this.mapping = mapping;
 
+    // know to handle array
+    this.index_type = (indices instanceof Uint32Array) ? gl.UNSIGNED_INT : gl.UNSIGNED_SHORT;
+
 
     // initialize whatever we have into a grabable buffer
-    if (vertices) {this.vert_buff = this.init_buffer(vertices, gl); console.log("askjdnas")}
+    if (vertices) {this.vert_buff = this.init_buffer(vertices, gl); }
     if (indices) {this.ind_buff = this.init_buffer(indices, gl, gl.ELEMENT_ARRAY_BUFFER);}
     if (normals) {this.norm_buff = this.init_buffer(normals, gl);}
     if (colors) {this.color_buff = this.init_buffer(colors, gl);}
@@ -647,13 +658,32 @@ export class Camera {
     this.far = far;
     this.aspect = aspect;
     this.ortho_size = ortho_size
+    this.position = [0,0,0];
+// THEO ADDED for mouse looking
+    this.yaw = 0;
+    this.pitch = 0;
   }
 
   /**
-   * TODO: placeholder!
+   * Replaced by theo for camera on planet scene
    */
   get_view_matrix() {
-    return mat4Identity();
+    // Inverse camera rotation
+    const inverseRotation = rotate([
+        -this.pitch,
+        -this.yaw,
+        0
+    ]);
+
+    // Inverse camera translation
+    const inverseTranslation = translate([
+        -this.position[0],
+        -this.position[1],
+        -this.position[2]
+    ]);
+
+    // View = inverse rotation * inverse translation
+    return matMul(inverseRotation, inverseTranslation);
   }
 } // end class
 
@@ -685,22 +715,54 @@ export class SpaceCamera extends PerspectiveCamera {
   /**
    * to handle the setting of translation and
    * rotation from the scene in the correct order.
+   * note: 
    */
-  get_view_matrix() {
+  get_view_matrix(rotation=true, translation=true) {
     const pitch = this.rotate[0]; // rotation around x axis
     const yaw = this.rotate[1]; // rotation around y axis
 
-    // typically: R(y)R(x)
-    // need to calculate R(x)R(y)
-    // for correct motion
-    const swapped_rotation = matMul(
+    // opposing directions are handled at the scene level.
+    if (rotation && translation) { 
+      return matMul(
+        // typically: R(y)R(x)
+        // need to calculate R(x)R(y)
+        // for correct motion
+        rotate([pitch, 0, 0]), // must rotate x axis items SECOND
+        rotate([0, yaw, 0]), // first y
+        translate(this.translate)
+      ); 
+    } else if (rotation && !translation) { 
+      return matMul(
         rotate([pitch, 0, 0]), // must rotate x axis items SECOND
         rotate([0, yaw, 0]) // first y
-        // because otherwise you get some funky rotation behavior
-    );
-    // opposing directions are handled at the scene level.
-    return matMul(swapped_rotation, translate(this.translate));
-  }
+      );  
+    } else if (!rotation && translation) { 
+      return translate(this.translate); 
+    } else {
+      return mat4Identity();
+    } // end if
+  } // end function
+
+  /**
+   * super basic "perturb" this camera by shacking anything
+   * that is translated in the scene by a small amount.
+   * meant to be used on the hit to indicate you're in a state of 
+   * invincibility.
+   */
+  perturb() {
+    const perterbation = 0.05;
+    // this.translate = [
+    //   this.translate[0] + (Math.random() * perterbation - perterbation / 2),
+    //   this.translate[1] + (Math.random() * perterbation - perterbation / 2),
+    //   this.translate[2]
+    // ];
+    // cheaty: but this will perturb everything since everything rotates--the background is the tricky one
+    this.rotate = [
+      this.rotate[0] + (Math.random() * perterbation - perterbation / 2),
+      this.rotate[1] + (Math.random() * perterbation - perterbation / 2),
+      this.rotate[2]
+    ];
+  } // end function
 
 } // end class
 
